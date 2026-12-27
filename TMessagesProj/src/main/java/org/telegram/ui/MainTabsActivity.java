@@ -638,6 +638,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             args.putLong("user_id", UserConfig.getInstance(currentAccount).getClientUserId());
             presentFragment(new ChatActivity(args));
         });
+        o.add(R.drawable.msg_settings_old, "Custom Tools", () -> {
+            presentFragment(new CustomToolsActivity());
+        });
 //        o.setBlur(true);
         o.translate(-dp(8), -dp(4));
         o.setMaxHeight(dp(400));

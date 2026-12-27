@@ -14082,6 +14082,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             args.putLong("user_id", UserConfig.getInstance(currentAccount).getClientUserId());
             presentFragment(new ChatActivity(args));
         });
+        io.add(R.drawable.msg_settings_old, "Custom Tools", () -> {
+            presentFragment(new CustomToolsActivity());
+        });
         io.add(R.drawable.outline_groups_24, getString(R.string.NewMessageTitle), () -> {
             openWriteContacts();
         });
