@@ -17,6 +17,7 @@ import android.widget.Spinner;
 import android.widget.TextView;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
@@ -55,6 +56,7 @@ public class CustomToolsActivity extends BaseFragment {
     private final List<Integer> spinnerAccountIds = new ArrayList<>();
 
     private Spinner createAccountSpinner;
+    private Spinner createHistorySpinner;
     private EditTextBoldCursor createBaseNameInput;
     private EditTextBoldCursor createCountInput;
     private EditTextBoldCursor createDelayInput;
@@ -128,6 +130,13 @@ public class CustomToolsActivity extends BaseFragment {
         createAccountSpinner = new Spinner(context);
         populateAccountSpinner(context, createAccountSpinner);
         createCard.addView(createAccountSpinner, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 42, 0, 8, 0, 6));
+
+        createHistorySpinner = new Spinner(context);
+        ArrayAdapter<String> histAdapter = new ArrayAdapter<>(context, android.R.layout.simple_spinner_item,
+                new String[]{"Mode Riwayat: Terlihat", "Mode Riwayat: Tersembunyi"});
+        histAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        createHistorySpinner.setAdapter(histAdapter);
+        createCard.addView(createHistorySpinner, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 42, 0, 0, 0, 6));
 
         createBaseNameInput = createInput(context, "Nama dasar grup (misal: Grup Baru)", InputType.TYPE_CLASS_TEXT);
         createCard.addView(createBaseNameInput, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 42, 0, 0, 0, 6));
@@ -551,38 +560,76 @@ public class CustomToolsActivity extends BaseFragment {
         }
 
         isRunning = true;
-        appendLog("=== Mulai Auto Create Group (" + countPerAccount + "/akun, " + accounts.size() + " akun) ===");
-        runCreateNextGroup(accounts, 0, 1, countPerAccount, baseName, delaySec);
+        boolean hideHistory = createHistorySpinner != null && createHistorySpinner.getSelectedItemPosition() == 1;
+        appendLog("=== Mulai Auto Create Supergroup (" + countPerAccount + "/akun, " + accounts.size() + " akun, " + (hideHistory ? "Tersembunyi" : "Terlihat") + ") ===");
+        runCreateNextGroup(accounts, 0, 1, countPerAccount, baseName, delaySec, hideHistory);
     }
 
-    private void runCreateNextGroup(List<Integer> accounts, int accIndex, int groupNum, int countPerAccount, String baseName, int delaySec) {
+    private void runCreateNextGroup(List<Integer> accounts, int accIndex, int groupNum, int countPerAccount, String baseName, int delaySec, boolean hideHistory) {
         if (isDestroyed || accIndex >= accounts.size()) {
             isRunning = false;
             appendLog("=== Auto Create Group selesai ===");
             return;
         }
         if (groupNum > countPerAccount) {
-            runCreateNextGroup(accounts, accIndex + 1, 1, countPerAccount, baseName, delaySec);
+            runCreateNextGroup(accounts, accIndex + 1, 1, countPerAccount, baseName, delaySec, hideHistory);
             return;
         }
         int account = accounts.get(accIndex);
         String groupTitle = baseName + " " + groupNum;
-        TLRPC.TL_messages_createChat req = new TLRPC.TL_messages_createChat();
+        TLRPC.TL_channels_createChannel req = new TLRPC.TL_channels_createChannel();
         req.title = groupTitle;
-        req.users.add(new TLRPC.TL_inputUserSelf());
+        req.about = "";
+        req.megagroup = true;
+        req.broadcast = false;
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> {
             if (error != null) {
                 int floodWait = parseFloodWaitSeconds(error);
                 if (floodWait > 0) {
                     appendLog("[Akun #" + account + "] " + formatError(error) + " - menunggu " + (floodWait + 1) + " detik...");
-                    AndroidUtilities.runOnUIThread(() -> runCreateNextGroup(accounts, accIndex, groupNum, countPerAccount, baseName, delaySec), (floodWait + 1) * 1000L);
+                    AndroidUtilities.runOnUIThread(() -> runCreateNextGroup(accounts, accIndex, groupNum, countPerAccount, baseName, delaySec, hideHistory), (floodWait + 1) * 1000L);
                     return;
                 }
                 appendLog("[Akun #" + account + "] Gagal buat '" + groupTitle + "': " + formatError(error));
             } else {
-                appendLog("[Akun #" + account + "] Berhasil buat '" + groupTitle + "'");
+                appendLog("[Akun #" + account + "] Berhasil buat Supergroup '" + groupTitle + "'");
+                if (response instanceof TLRPC.Updates) {
+                    TLRPC.Updates updates = (TLRPC.Updates) response;
+                    MessagesController.getInstance(account).processUpdates(updates, false);
+                    if (updates.chats != null && !updates.chats.isEmpty()) {
+                        TLRPC.Chat chat = updates.chats.get(0);
+                        AndroidUtilities.runOnUIThread(() -> MessagesController.getInstance(account).putChats(updates.chats, false));
+
+                        TLRPC.TL_messages_editChatDefaultBannedRights rightsReq = new TLRPC.TL_messages_editChatDefaultBannedRights();
+                        TLRPC.TL_inputPeerChannel peer = new TLRPC.TL_inputPeerChannel();
+                        peer.channel_id = chat.id;
+                        peer.access_hash = chat.access_hash;
+                        rightsReq.peer = peer;
+                        TLRPC.TL_chatBannedRights rights = new TLRPC.TL_chatBannedRights();
+                        rights.change_info = true;
+                        rights.pin_messages = true;
+                        rights.until_date = 0;
+                        rightsReq.banned_rights = rights;
+                        ConnectionsManager.getInstance(account).sendRequest(rightsReq, (r2, e2) -> {});
+
+                        if (hideHistory) {
+                            TLRPC.TL_channels_togglePreHistoryHidden histReq = new TLRPC.TL_channels_togglePreHistoryHidden();
+                            TLRPC.TL_inputChannel inputChannel = new TLRPC.TL_inputChannel();
+                            inputChannel.channel_id = chat.id;
+                            inputChannel.access_hash = chat.access_hash;
+                            histReq.channel = inputChannel;
+                            histReq.enabled = true;
+                            ConnectionsManager.getInstance(account).sendRequest(histReq, (r3, e3) -> {});
+                        }
+                    }
+                }
             }
-            AndroidUtilities.runOnUIThread(() -> runCreateNextGroup(accounts, accIndex, groupNum + 1, countPerAccount, baseName, delaySec), delaySec * 1000L);
+            int nextDelay = delaySec;
+            if (groupNum % 5 == 0 && groupNum < countPerAccount) {
+                nextDelay += 10;
+                appendLog("[INFO] Tambahan delay 10 detik setelah 5 grup...");
+            }
+            AndroidUtilities.runOnUIThread(() -> runCreateNextGroup(accounts, accIndex, groupNum + 1, countPerAccount, baseName, delaySec, hideHistory), nextDelay * 1000L);
         });
     }
 }
