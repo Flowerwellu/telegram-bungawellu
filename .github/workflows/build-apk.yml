@@ -21,11 +21,16 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install NDK and SDK 36
+      - name: Install NDK, SDK 36, and native tools
         run: |
           SDK_MANAGER="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDK_MANAGER" --licenses > /dev/null || true
           "$SDK_MANAGER" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
+          sudo apt-get update
+          sudo apt-get -y install ninja-build meson nasm gperf pkg-config unzip
+          for crate in TMessagesProj/jni/{rust-bundle,wallet-engine,twidget/rust,twidget/client}; do
+            (cd "$crate" && rustup show active-toolchain && rustup target add aarch64-linux-android)
+          done
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
