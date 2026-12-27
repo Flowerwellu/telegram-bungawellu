@@ -34,11 +34,11 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build Debug APK (arm64-v8a)
-        run: ./gradlew :TMessagesProj_App:assembleAfatFd_v8aDebug --no-daemon --stacktrace
+        run: ./gradlew :TMessagesProj_App:assembleForkTestDebug --no-daemon --stacktrace
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: bunga-wellu-tg-arm64-debug
-          path: TMessagesProj_App/build/outputs/apk/afatFd_v8a/debug/*.apk
+          path: TMessagesProj_App/build/outputs/apk/forkTest/debug/*.apk
           if-no-files-found: error
